@@ -79,8 +79,10 @@ export interface ServerCustomer {
     phone_number: string;
     address: string;
     id_in_browser: number | null;
-    number_of_entries?: string | number;
-    total_value?: string | number;
+    number_of_entries: number;
+    total_value: number;
+    unpaid_entries: number;
+    unpaid_value: number;
 }
 
 export interface ServerItem {

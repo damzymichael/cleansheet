@@ -9,7 +9,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from "@/components/ui/badge";
 import Layout from "@/components/layout";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { useStore } from "@/store/useStore";
 import type { Customer, ApiResponse, PaginatedData, ServerCustomer } from "@/lib/types";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/axios";
@@ -28,12 +27,10 @@ const customerSchema = z.object({
 
 type CustomerFormValues = z.infer<typeof customerSchema>;
 
-// TODO number of entries, total amount, Single customer page
 export default function Customers() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const { entries } = useStore();
-    
+
     const [showDialog, setShowDialog] = useState(false);
     const [editingId, setEditingId] = useState<string | number | null>(null);
     const [searchTerm, setSearchTerm] = useState("");
@@ -205,15 +202,6 @@ export default function Customers() {
         setShowDialog(true);
     };
 
-    const getCustomerStats = (customerName: string) => {
-        const customerEntries = entries.filter(e => e.customerName === customerName);
-        return {
-            totalEntries: customerEntries.length,
-            totalSpent: customerEntries.reduce((sum, e) => sum + e.price, 0),
-            unpaidEntries: customerEntries.filter(e => !e.isPaid).length,
-        };
-    };
-
     const filteredCustomers = displayCustomers;
 
     return (
@@ -264,12 +252,11 @@ export default function Customers() {
                             <p className="text-lg font-sans">No customers found</p>
                         </div>
                     ) : (
-                        filteredCustomers.map((customer: any) => {
-                            const stats = getCustomerStats(customer.name);
+                        filteredCustomers.map((customer) => {
                             return (
                                 <div
                                     key={customer.id}
-                                    // onClick={() => navigate(`/customers/${customer.id}`)}
+                                    onClick={() => navigate(`/customers/${customer.id}`)}
                                     className="flex flex-col md:flex-row items-start md:items-center justify-between p-5 border rounded-xl bg-background/50 hover:border-primary/50 hover:bg-muted/30 transition-all duration-200 gap-4 group cursor-pointer"
                                 >
                                     <div className="flex flex-col md:flex-row items-start md:items-center gap-6 flex-1 w-full">
@@ -281,9 +268,9 @@ export default function Customers() {
                                                 <h3 className="font-bold text-xl text-foreground truncate">
                                                     {customer.name}
                                                 </h3>
-                                                {stats.unpaidEntries > 0 && (
+                                                {customer.unpaid_entries > 0 && (
                                                     <Badge variant="destructive" className="h-5">
-                                                        {stats.unpaidEntries} Unpaid
+                                                        {customer.unpaid_entries} Unpaid
                                                     </Badge>
                                                 )}
                                             </div>
@@ -304,13 +291,13 @@ export default function Customers() {
                                                 <p className="text-[10px] uppercase font-bold text-muted-foreground/60 tracking-wider">
                                                     Entries
                                                 </p>
-                                                <p className="font-bold">{stats.totalEntries}</p>
+                                                <p className="font-bold">{customer.number_of_entries}</p>
                                             </div>
                                             <div className="text-center">
                                                 <p className="text-[10px] uppercase font-bold text-muted-foreground/60 tracking-wider">
                                                     Total Value
                                                 </p>
-                                                <p className="font-bold">₦{stats.totalSpent.toLocaleString()}</p>
+                                                <p className="font-bold">₦{customer.total_value.toLocaleString()}</p>
                                             </div>
                                         </div>
 

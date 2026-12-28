@@ -1,5 +1,6 @@
 import logging
 import math
+from uuid import UUID
 from fastapi import APIRouter, status, Depends, HTTPException, Query
 from typing import Annotated, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -299,6 +300,7 @@ async def get_entries(
     limit: int = Query(10, ge=1, le=100, description="Items per page"),
     status: Optional[str] = Query(None, description="Filter by status (paid, unpaid)"),
     search: Optional[str] = Query(None, description="Search by customer name"),
+    customer_id: Optional[UUID] = Query(None, description="Only entries for this customer"),
 ):
     result = await db.execute(select(models.User).where(models.User.id == current_user.user_id))
     user = result.scalars().first()
@@ -313,6 +315,9 @@ async def get_entries(
         base_conditions.append(models.Entry.paid == True)
     elif status == "unpaid":
         base_conditions.append(models.Entry.paid == False)
+
+    if customer_id:
+        base_conditions.append(models.Entry.customer_id == customer_id)
 
     if search and search.strip():
         term = f"%{search.strip()}%"
