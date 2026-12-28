@@ -61,32 +61,38 @@ export async function generateInvoice({
     }
     if (businessPhone) {
         doc.text(`Phone number: ${businessPhone}`, 14, headerY);
+        headerY += 5;
     }
 
-    // --- Invoice Info (Top Right) ---
+    // --- Invoice Info (Left, below business info) ---
+    headerY += 3;
     doc.setFontSize(10);
     doc.setTextColor(40, 40, 40);
-    doc.text(`INVOICE: #${invoiceId}`, 196, 25, { align: "right" });
-    doc.text(`DATE: ${dateStr}`, 196, 30, { align: "right" });
+    doc.text(`INVOICE: #${invoiceId}`, 14, headerY);
+    headerY += 5;
+    doc.text(`DATE: ${dateStr}`, 14, headerY);
 
     // --- Bill To Section ---
+    const billToY = headerY + 13;
     doc.setFontSize(12);
     doc.setTextColor(40, 40, 40);
     doc.setFont("helvetica", "bold");
-    doc.text("BILL TO", 14, 55);
+    doc.text("BILL TO", 14, billToY);
 
     doc.setFontSize(11);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(60, 60, 60);
-    doc.text(customerName, 14, 61);
+    doc.text(customerName, 14, billToY + 6);
 
-    let billingY = 66;
+    let billingY = billToY + 11;
     if (customerPhone) {
         doc.text(`Tel: ${customerPhone}`, 14, billingY);
         billingY += 5;
     }
     if (customerAddress) {
-        doc.text(customerAddress, 14, billingY, { maxWidth: 80 });
+        const addressLines = doc.splitTextToSize(customerAddress, 80);
+        doc.text(addressLines, 14, billingY);
+        billingY += addressLines.length * 5;
     }
 
     // Items Table
@@ -134,7 +140,7 @@ export async function generateInvoice({
     ]);
 
     autoTable(doc, {
-        startY: 85,
+        startY: Math.max(billingY + 8, 85),
         head: [["Item", "Quantity", "Rate", "Amount"]],
         body: tableData,
         foot: footerRows as any,
@@ -145,8 +151,17 @@ export async function generateInvoice({
     });
 
     // Bank Details
-    const finalY = (doc as any).lastAutoTable.finalY + 15;
-    if (bankDetails && bankDetails.bankName && bankDetails.accountNumber) {
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const bottomMargin = 15;
+    const hasBank = !!(bankDetails && bankDetails.bankName && bankDetails.accountNumber);
+    // Space needed for bank details (~21) + thank-you footer (~25)
+    const neededSpace = (hasBank ? 21 : 0) + 25;
+    let finalY = (doc as any).lastAutoTable.finalY + 15;
+    if (finalY + neededSpace > pageHeight - bottomMargin) {
+        doc.addPage();
+        finalY = 25;
+    }
+    if (hasBank && bankDetails) {
         doc.setFontSize(14);
         doc.setTextColor(40, 40, 40);
         doc.setFont("helvetica", "bold");
@@ -161,7 +176,7 @@ export async function generateInvoice({
     }
 
     // Footer
-    const footerY = Math.max(finalY + 40, (doc as any).lastAutoTable.finalY + 45);
+    const footerY = finalY + (hasBank ? 40 : 10);
     doc.setFontSize(10);
     doc.setTextColor(120, 120, 120);
     doc.text(
