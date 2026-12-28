@@ -180,7 +180,7 @@ export async function generateInvoice({
     doc.setFontSize(10);
     doc.setTextColor(120, 120, 120);
     doc.text(
-        "Thank you for your services, We would love to hear from you again and your feedback is welcome",
+        "Thanks for your patronage, We would love to hear from you again and your feedback is welcome",
         105,
         footerY,
         { align: "center", maxWidth: 180 },

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useStore } from "@/store/useStore";
 import type { Cloth, ServerCustomer, ServerItem, ApiResponse, PaginatedData } from "@/lib/types";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useBusiness } from "@/hooks/useBusiness";
 import { api } from "@/lib/axios";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -17,8 +18,6 @@ import * as z from "zod";
 import { useDebounce } from "@/hooks/useDebounce";
 import { toast } from "sonner";
 import { AxiosError } from "axios";
-import { generateInvoice } from "@/lib/invoice";
-import { saveInvoice } from "@/lib/db";
 
 // Item schema for adding a clothing item to entry
 const entryItemSchema = z.object({
@@ -73,24 +72,7 @@ export function EntryForm({
     const { settings } = useStore();
 
     // 1. Fetch settings / default delivery fee from settings endpoint
-    const { data: businessData } = useQuery({
-        queryKey: ["business"],
-        queryFn: async () => {
-            const res = await api.get<{
-                success: boolean;
-                data: {
-                    name?: string;
-                    phone_number?: string;
-                    address?: string;
-                    bank_name?: string;
-                    account_number?: string;
-                    account_name?: string;
-                    default_delivery_price?: number;
-                };
-            }>("/business");
-            return res.data.data;
-        },
-    });
+    const { data: businessData } = useBusiness();
 
     const defaultDeliveryFee = businessData?.default_delivery_price ?? (Number(settings.defaultDeliveryFee) || 0);
 
@@ -311,41 +293,10 @@ export function EntryForm({
             const { data } = await api.post("/entries", payload);
             return data;
         },
-        onSuccess: async (data, variables) => {
+        onSuccess: async () => {
             queryClient.invalidateQueries({ queryKey: ["entries"] });
             queryClient.invalidateQueries({ queryKey: ["customers"] });
             toast.success("Entry recorded successfully!");
-
-            // If not paid, generate and save invoice in background (IndexedDB)
-            if (!variables.paid) {
-                try {
-                    const pdfBlob = await generateInvoice({
-                        customerName: variables.customer_name,
-                        items: addedItems.map(item => ({
-                            clothName: item.clothName,
-                            quantity: item.quantity,
-                            price: item.totalPrice,
-                        })),
-                        total: finalTotal,
-                        organizationName: businessData?.name || settings.orgName,
-                        businessPhone: businessData?.phone_number || settings.phone,
-                        businessAddress: businessData?.address || settings.address,
-                        bankDetails: {
-                            bankName: businessData?.bank_name || settings.bankName,
-                            accountNumber: businessData?.account_number || settings.bankAccount,
-                            accountName: businessData?.account_name || settings.accountName,
-                        },
-                        deliveryFee: variables.delivery_fee,
-                        discount: variables.discount_price,
-                        invoiceId: data?.data?.id || Date.now(),
-                    });
-                    if (data?.data?.id) {
-                        await saveInvoice(data.data.id, pdfBlob);
-                    }
-                } catch (err) {
-                    console.error("Failed to generate background invoice:", err);
-                }
-            }
 
             if (onSubmitSuccess) {
                 onSubmitSuccess();

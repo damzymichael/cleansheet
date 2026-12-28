@@ -6,7 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import Layout from "@/components/layout";
 import { toast } from "sonner";
 import { Building2, Landmark, CreditCard, User, Truck, Phone, MapPin, Loader2 } from "lucide-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { useBusiness } from "@/hooks/useBusiness";
 import { api } from "@/lib/axios";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -26,20 +27,6 @@ const settingsSchema = z.object({
 
 type SettingsFormValues = z.infer<typeof settingsSchema>;
 
-type BusinessData = {
-    success: boolean;
-    message: string;
-    data: {
-        name: string;
-        phone_number: string;
-        address: string;
-        bank_name: string;
-        account_number: string;
-        account_name: string;
-        default_delivery_price: number;
-    };
-};
-
 export default function Settings() {
     const {
         register,
@@ -51,13 +38,7 @@ export default function Settings() {
     });
 
     const { setBusinessUpdated, settings } = useStore();
-    const { data: businessData, isLoading, refetch } = useQuery({
-        queryKey: ["business"],
-        queryFn: async () => {
-            const res = await api.get<BusinessData>("/business");
-            return res.data;
-        },
-    });
+    const { data: businessData, isLoading, refetch } = useBusiness();
 
     const mutation = useMutation({
         mutationFn: async (data: SettingsFormValues) => {
@@ -84,8 +65,8 @@ export default function Settings() {
     });
 
     useEffect(() => {
-        if (businessData?.data) {
-            const businessInfo = businessData.data;
+        if (businessData) {
+            const businessInfo = businessData;
             
             // Check if name, phone number, and address are present
             const isUpdated = Boolean(businessInfo.name && businessInfo.phone_number && businessInfo.address);
