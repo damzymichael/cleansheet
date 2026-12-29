@@ -121,3 +121,8 @@ export interface ServerEntry {
     created_at: string | null;
 }
 
+export interface EntryStats {
+    total: number;
+    paid: number;
+    unpaid: number;
+}

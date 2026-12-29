@@ -6,27 +6,40 @@ import { Badge } from "@/components/ui/badge";
 import Layout from "@/components/layout";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { addDays, startOfDay } from "date-fns";
 import { api } from "@/lib/axios";
-import type { ApiResponse, PaginatedData, ServerEntry } from "@/lib/types";
+import type { ApiResponse, EntryStats, PaginatedData, ServerEntry } from "@/lib/types";
 
 export default function Home() {
     const navigate = useNavigate();
 
-    const { data: serverEntriesResponse } = useQuery<PaginatedData<ServerEntry>>({
-        queryKey: ["entries", "dashboard"],
+    // Keys start with "entries" so changes to entries refresh both queries
+    const { data: stats } = useQuery({
+        queryKey: ["entries", "stats"],
+        queryFn: async () => {
+            const { data } = await api.get<ApiResponse<EntryStats>>("/entries/stats");
+            return data.data;
+        },
+    });
+
+    // Due dates are saved as midnight local time, so work in whole days: today plus the next 3
+    const today = startOfDay(new Date());
+    const dueFrom = today.toISOString();
+    const dueBefore = addDays(today, 4).toISOString();
+
+    const { data: dueSoonResponse } = useQuery({
+        queryKey: ["entries", "due-soon", dueFrom],
         queryFn: async () => {
             const { data } = await api.get<ApiResponse<PaginatedData<ServerEntry>>>("/entries", {
-                params: {
-                    limit: 50,
-                },
+                params: { due_from: dueFrom, due_before: dueBefore, limit: 100 },
             });
             return data.data;
         },
     });
 
-    const entries = useMemo(() => {
-        if (!serverEntriesResponse?.items) return [];
-        return serverEntriesResponse.items.map((e) => ({
+    const upcomingEntries = useMemo(() => {
+        if (!dueSoonResponse?.items) return [];
+        return dueSoonResponse.items.map((e) => ({
             id: e.id,
             customerName: e.customer_name,
             items: e.items.map((i) => ({
@@ -43,33 +56,7 @@ export default function Home() {
             deliveryFee: e.delivery_fee,
             discount: e.discount_price,
         }));
-    }, [serverEntriesResponse]);
-
-    const stats = useMemo(() => {
-        const today = new Date();
-        const threeDays = new Date(today.getTime() + 3 * 24 * 60 * 60 * 1000);
-
-        return {
-            total: entries.length,
-            paid: entries.filter(e => e.isPaid).length,
-            unpaid: entries.filter(e => !e.isPaid).length,
-            due: entries.filter(e => {
-                const dueDate = new Date(e.dueDate);
-                return dueDate <= threeDays && dueDate >= today;
-            }).length,
-        };
-    }, [entries]);
-
-    const upcomingEntries = useMemo(() => {
-        const today = new Date();
-        const threeDays = new Date(today.getTime() + 3 * 24 * 60 * 60 * 1000);
-        return entries
-            .filter(e => {
-                const dueDate = new Date(e.dueDate);
-                return dueDate <= threeDays && dueDate >= today;
-            })
-            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
-    }, [entries]);
+    }, [dueSoonResponse]);
 
     return (
         <Layout>
@@ -95,7 +82,7 @@ export default function Home() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="px-4 md:px-6 pt-0 md:pt-0">
-                            <div className="text-2xl md:text-3xl font-bold">{stats.total}</div>
+                            <div className="text-2xl md:text-3xl font-bold">{stats?.total.toLocaleString() ?? "–"}</div>
                         </CardContent>
                     </Card>
 
@@ -107,7 +94,7 @@ export default function Home() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="px-4 md:px-6 pt-0 md:pt-0">
-                            <div className="text-2xl md:text-3xl font-bold">{stats.paid}</div>
+                            <div className="text-2xl md:text-3xl font-bold">{stats?.paid.toLocaleString() ?? "–"}</div>
                         </CardContent>
                     </Card>
 
@@ -119,7 +106,7 @@ export default function Home() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="px-4 md:px-6 pt-0 md:pt-0">
-                            <div className="text-2xl md:text-3xl font-bold">{stats.unpaid}</div>
+                            <div className="text-2xl md:text-3xl font-bold">{stats?.unpaid.toLocaleString() ?? "–"}</div>
                         </CardContent>
                     </Card>
 
@@ -131,7 +118,7 @@ export default function Home() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="px-4 md:px-6 pt-0 md:pt-0">
-                            <div className="text-2xl md:text-3xl font-bold">{stats.due}</div>
+                            <div className="text-2xl md:text-3xl font-bold">{dueSoonResponse?.meta.total_items.toLocaleString() ?? "–"}</div>
                         </CardContent>
                     </Card>
                 </div>

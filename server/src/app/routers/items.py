@@ -95,7 +95,10 @@ async def get_items(
     if not user or not user.business_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User or business not found")
 
-    base_conditions = [models.Item.business_id == user.business_id]
+    base_conditions = [
+        models.Item.business_id == user.business_id,
+        models.Item.deleted_at.is_(None),
+    ]
     if search and search.strip():
         base_conditions.append(models.Item.name.ilike(f"%{search.strip()}%"))
 
@@ -157,7 +160,7 @@ async def update_item(
     if not user or not user.business_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User or business not found")
 
-    item_result = await db.execute(select(models.Item).where(models.Item.id == item_id, models.Item.business_id == user.business_id))
+    item_result = await db.execute(select(models.Item).where(models.Item.id == item_id, models.Item.business_id == user.business_id, models.Item.deleted_at.is_(None)))
     existing_item = item_result.scalars().first()
     if not existing_item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
@@ -191,12 +194,13 @@ async def delete_item(
     if not user or not user.business_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User or business not found")
 
-    item_result = await db.execute(select(models.Item).where(models.Item.id == item_id, models.Item.business_id == user.business_id))
+    item_result = await db.execute(select(models.Item).where(models.Item.id == item_id, models.Item.business_id == user.business_id, models.Item.deleted_at.is_(None)))
     existing_item = item_result.scalars().first()
     if not existing_item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
 
-    await db.delete(existing_item)
+    # Keep the row: deleting it would also remove it from past entries
+    existing_item.deleted_at = func.now()
 
     try:
         await db.commit()

@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, status, Depends, HTTPException, Query
 from typing import Annotated, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import case, select, func, or_
+from sqlalchemy import select, func, or_
 from app.core.database import get_db
 from app.schemas.base import BaseResponse
 from app.schemas.customers import CustomerCreate
@@ -30,13 +30,8 @@ async def get_customer_stats(
     if not customer_ids:
         return {}
 
-    unit_price = (
-        case((models.EntryItem.wash, models.Item.wash_price), else_=0)
-        + case((models.EntryItem.iron, models.Item.iron_price), else_=0)
-        + case((models.EntryItem.starch, models.Item.starch_price), else_=0)
-    )
     subtotal = func.coalesce(
-        func.sum(unit_price * models.EntryItem.quantity), 0)
+        func.sum(models.EntryItem.unit_price * models.EntryItem.quantity), 0)
 
     # One row per entry, so discount and delivery are only applied once each
     entry_totals = (
@@ -48,7 +43,6 @@ async def get_customer_stats(
             ).label("total"),
         )
         .outerjoin(models.EntryItem, models.EntryItem.entry_id == models.Entry.id)
-        .outerjoin(models.Item, models.Item.id == models.EntryItem.item_id)
         .where(models.Entry.customer_id.in_(customer_ids))
         .group_by(models.Entry.id)
         .subquery()

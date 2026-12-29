@@ -3,7 +3,7 @@ import enum
 
 from datetime import datetime
 from typing import List
-from sqlalchemy import DateTime, func, Enum, String, UUID, Integer, ForeignKey, Boolean, BigInteger, UniqueConstraint
+from sqlalchemy import DateTime, func, Enum, String, UUID, Integer, ForeignKey, Boolean, BigInteger, Index, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
@@ -138,6 +138,11 @@ class Item(Base):
     id_in_browser: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True)
 
+    # Set when the item is deleted. The row is kept because past entries use it
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     business_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("businesses.id", ondelete="CASCADE"), index=True
     )
@@ -155,7 +160,14 @@ class Item(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("business_id", "name", name="uq_business_item_name"),
+        # Only among active items, so a deleted name can be added again
+        Index(
+            "uq_business_item_name",
+            "business_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
 
@@ -224,6 +236,9 @@ class EntryItem(Base):
 
     quantity: Mapped[int] = mapped_column(
         Integer, default=1, server_default="1")
+    # Price per piece for the selected services, fixed when the entry is created
+    # so later changes to the item's prices don't alter past entries
+    unit_price: Mapped[int] = mapped_column(Integer)
     wash: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="False")
     iron: Mapped[bool] = mapped_column(
@@ -237,6 +252,14 @@ class EntryItem(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    @staticmethod
+    def price_for(item: "Item", wash: bool, iron: bool, starch: bool) -> int:
+        return (
+            (item.wash_price if wash else 0)
+            + (item.iron_price if iron else 0)
+            + (item.starch_price if starch else 0)
+        )
 
     # Relationships
     entry: Mapped["Entry"] = relationship(

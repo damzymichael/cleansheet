@@ -1,6 +1,7 @@
 import logging
 import math
 from uuid import UUID
+from pydantic import AwareDatetime
 from fastapi import APIRouter, status, Depends, HTTPException, Query
 from typing import Annotated, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,7 +54,10 @@ async def bulk_add_entries(
 
     # Pre-fetch all items for this business to quickly map cloth_name/id -> item
     item_res = await db.execute(
-        select(models.Item).where(models.Item.business_id == user.business_id)
+        select(models.Item).where(
+            models.Item.business_id == user.business_id,
+            models.Item.deleted_at.is_(None),
+        )
     )
     all_items = item_res.scalars().all()
     items_by_name = {i.name.strip().lower(): i for i in all_items}
@@ -156,6 +160,8 @@ async def bulk_add_entries(
                 wash=True,
                 iron=False,
                 starch=False,
+                unit_price=models.EntryItem.price_for(
+                    item, wash=True, iron=False, starch=False),
             )
             db.add(new_entry_item)
 
@@ -244,6 +250,7 @@ async def create_entry(
                     select(models.Item).where(
                         models.Item.id == item_uuid,
                         models.Item.business_id == user.business_id,
+                        models.Item.deleted_at.is_(None),
                     )
                 )
                 item = item_res.scalars().first()
@@ -254,6 +261,7 @@ async def create_entry(
             item_res = await db.execute(
                 select(models.Item).where(
                     models.Item.business_id == user.business_id,
+                    models.Item.deleted_at.is_(None),
                     func.lower(models.Item.name) == item_data.cloth_name.strip().lower(),
                 )
             )
@@ -272,6 +280,8 @@ async def create_entry(
             wash=item_data.wash,
             iron=item_data.iron,
             starch=item_data.starch,
+            unit_price=models.EntryItem.price_for(
+                item, item_data.wash, item_data.iron, item_data.starch),
         )
         db.add(new_entry_item)
 
@@ -301,6 +311,10 @@ async def get_entries(
     status: Optional[str] = Query(None, description="Filter by status (paid, unpaid)"),
     search: Optional[str] = Query(None, description="Search by customer name"),
     customer_id: Optional[UUID] = Query(None, description="Only entries for this customer"),
+    due_from: Optional[AwareDatetime] = Query(
+        None, description="Only entries due at or after this time, soonest first"),
+    due_before: Optional[AwareDatetime] = Query(
+        None, description="Only entries due before this time, soonest first"),
 ):
     result = await db.execute(select(models.User).where(models.User.id == current_user.user_id))
     user = result.scalars().first()
@@ -318,6 +332,18 @@ async def get_entries(
 
     if customer_id:
         base_conditions.append(models.Entry.customer_id == customer_id)
+
+    order_by = [
+        models.Entry.created_at.desc(),
+        models.Entry.id_in_browser.desc().nullslast(),
+        models.Entry.id.desc(),
+    ]
+    if due_from:
+        base_conditions.append(models.Entry.due_date >= due_from)
+    if due_before:
+        base_conditions.append(models.Entry.due_date < due_before)
+    if due_from or due_before:
+        order_by.insert(0, models.Entry.due_date.asc())
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -341,11 +367,7 @@ async def get_entries(
             selectinload(models.Entry.entry_items).selectinload(
                 models.EntryItem.item),
         )
-        .order_by(
-            models.Entry.created_at.desc(),
-            models.Entry.id_in_browser.desc().nullslast(),
-            models.Entry.id.desc(),
-        )
+        .order_by(*order_by)
         .offset(offset)
         .limit(limit)
     )
@@ -357,15 +379,7 @@ async def get_entries(
         subtotal = 0
         items_list = []
         for ei in entry.entry_items:
-            unit_price = 0
-            if ei.wash:
-                unit_price += ei.item.wash_price
-            if ei.iron:
-                unit_price += ei.item.iron_price
-            if ei.starch:
-                unit_price += ei.item.starch_price
-
-            line_price = unit_price * ei.quantity
+            line_price = ei.unit_price * ei.quantity
             subtotal += line_price
             items_list.append({
                 "id": str(ei.id),
@@ -411,6 +425,44 @@ async def get_entries(
                 "has_next": page < total_pages,
                 "has_previous": page > 1,
             },
+        },
+    )
+
+
+@router.get(
+    "/stats",
+    status_code=status.HTTP_200_OK,
+    response_model=BaseResponse,
+    description="Get entry counts for the whole business",
+)
+async def get_entry_stats(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    result = await db.execute(select(models.User).where(models.User.id == current_user.user_id))
+    user = result.scalars().first()
+    if not user or not user.business_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User or business not found"
+        )
+
+    counts = (await db.execute(
+        select(
+            func.count(models.Entry.id).label("total"),
+            func.count(models.Entry.id).filter(
+                models.Entry.paid.is_(True)).label("paid"),
+        )
+        .join(models.Customer)
+        .where(models.Customer.business_id == user.business_id)
+    )).one()
+
+    return BaseResponse(
+        message="Entry stats retrieved successfully",
+        data={
+            "total": counts.total,
+            "paid": counts.paid,
+            "unpaid": counts.total - counts.paid,
         },
     )
 
